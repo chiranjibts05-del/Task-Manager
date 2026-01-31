@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { LogIn } from 'lucide-react';
-import { DEMO_CREDENTIALS } from '../utils/constants';
 
 export const LoginPage = () => {
   const [email, setEmail] = useState('');
@@ -29,11 +28,6 @@ export const LoginPage = () => {
     } finally {
       setIsLoading(false);
     }
-  };
-
-  const handleDemoLogin = () => {
-    setEmail(DEMO_CREDENTIALS.email);
-    setPassword(DEMO_CREDENTIALS.password);
   };
 
   return (
@@ -97,17 +91,6 @@ export const LoginPage = () => {
             </button>
           </form>
 
-          <div className="mt-6">
-            <button
-              onClick={handleDemoLogin}
-              className="w-full py-3 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-300 font-medium rounded-lg transition-colors"
-            >
-              Use Demo Account
-            </button>
-            <p className="text-xs text-center text-gray-500 dark:text-gray-400 mt-2">
-              Demo: {DEMO_CREDENTIALS.email} / {DEMO_CREDENTIALS.password}
-            </p>
-          </div>
 
           <p className="text-center text-sm text-gray-600 dark:text-gray-400 mt-6">
             Don't have an account?{' '}

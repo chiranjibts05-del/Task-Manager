@@ -1,6 +1,17 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import {
+  collection,
+  query,
+  where,
+  onSnapshot,
+  addDoc,
+  updateDoc,
+  deleteDoc,
+  doc,
+  getDocs,
+} from 'firebase/firestore';
+import { db } from '../config/firebase';
 import { TaskContextType, Task, Project, User } from '../types';
-import { STORAGE_KEYS } from '../utils/constants';
 import { useAuth } from './AuthContext';
 
 const TaskContext = createContext<TaskContextType | undefined>(undefined);
@@ -12,88 +23,146 @@ export const TaskProvider = ({ children }: { children: ReactNode }) => {
   const [users, setUsers] = useState<User[]>([]);
 
   useEffect(() => {
-    const tasksStr = localStorage.getItem(STORAGE_KEYS.TASKS);
-    const projectsStr = localStorage.getItem(STORAGE_KEYS.PROJECTS);
-    const usersStr = localStorage.getItem(STORAGE_KEYS.USERS);
+    if (!currentUser) {
+      setTasks([]);
+      setProjects([]);
+      return;
+    }
 
-    if (tasksStr) setTasks(JSON.parse(tasksStr));
-    if (projectsStr) setProjects(JSON.parse(projectsStr));
-    if (usersStr) setUsers(JSON.parse(usersStr));
+    const tasksQuery = query(collection(db, 'tasks'), where('createdBy', '==', currentUser.id));
+    const unsubscribeTasks = onSnapshot(tasksQuery, (snapshot) => {
+      const tasksData: Task[] = [];
+      snapshot.forEach((docSnap) => {
+        tasksData.push({
+          id: docSnap.id,
+          ...docSnap.data(),
+        } as Task);
+      });
+      setTasks(tasksData);
+    });
+
+    const projectsQuery = query(collection(db, 'projects'), where('createdBy', '==', currentUser.id));
+    const unsubscribeProjects = onSnapshot(projectsQuery, (snapshot) => {
+      const projectsData: Project[] = [];
+      snapshot.forEach((docSnap) => {
+        projectsData.push({
+          id: docSnap.id,
+          ...docSnap.data(),
+        } as Project);
+      });
+      setProjects(projectsData);
+    });
+
+    return () => {
+      unsubscribeTasks();
+      unsubscribeProjects();
+    };
+  }, [currentUser]);
+
+  useEffect(() => {
+    const fetchUsers = async () => {
+      const usersSnapshot = await getDocs(collection(db, 'users'));
+      const usersData: User[] = [];
+      usersSnapshot.forEach((docSnap) => {
+        usersData.push({
+          id: docSnap.id,
+          ...docSnap.data(),
+        } as User);
+      });
+      setUsers(usersData);
+    };
+
+    fetchUsers();
   }, []);
 
-  const saveTasks = (newTasks: Task[]) => {
-    setTasks(newTasks);
-    localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(newTasks));
-  };
-
-  const saveProjects = (newProjects: Project[]) => {
-    setProjects(newProjects);
-    localStorage.setItem(STORAGE_KEYS.PROJECTS, JSON.stringify(newProjects));
-  };
-
-  const addTask = (taskData: Omit<Task, 'id' | 'createdAt' | 'updatedAt' | 'comments'>) => {
-    const newTask: Task = {
-      ...taskData,
-      id: `task${Date.now()}`,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      comments: [],
-    };
-    saveTasks([...tasks, newTask]);
-  };
-
-  const updateTask = (id: string, updates: Partial<Task>) => {
-    const updatedTasks = tasks.map(task =>
-      task.id === id
-        ? { ...task, ...updates, updatedAt: new Date().toISOString() }
-        : task
-    );
-    saveTasks(updatedTasks);
-  };
-
-  const deleteTask = (id: string) => {
-    saveTasks(tasks.filter(task => task.id !== id));
-  };
-
-  const addComment = (taskId: string, text: string) => {
+  const addTask = async (taskData: Omit<Task, 'id' | 'createdAt' | 'updatedAt' | 'comments'>) => {
     if (!currentUser) return;
 
-    const updatedTasks = tasks.map(task => {
-      if (task.id === taskId) {
-        const newComment = {
-          id: `comment${Date.now()}`,
-          userId: currentUser.id,
-          text,
-          date: new Date().toISOString(),
-        };
-        return {
-          ...task,
-          comments: [...task.comments, newComment],
-          updatedAt: new Date().toISOString(),
-        };
-      }
-      return task;
-    });
-    saveTasks(updatedTasks);
+    try {
+      await addDoc(collection(db, 'tasks'), {
+        ...taskData,
+        createdBy: currentUser.id,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        comments: [],
+      });
+    } catch (error) {
+      console.error('Error adding task:', error);
+    }
   };
 
-  const addProject = (projectData: Omit<Project, 'id' | 'taskCount'>) => {
-    const newProject: Project = {
-      ...projectData,
-      id: `proj${Date.now()}`,
-    };
-    saveProjects([...projects, newProject]);
+  const updateTask = async (id: string, updates: Partial<Task>) => {
+    try {
+      const taskRef = doc(db, 'tasks', id);
+      await updateDoc(taskRef, {
+        ...updates,
+        updatedAt: new Date().toISOString(),
+      });
+    } catch (error) {
+      console.error('Error updating task:', error);
+    }
   };
 
-  const updateProject = (id: string, updates: Partial<Project>) => {
-    const updatedProjects = projects.map(project =>
-      project.id === id ? { ...project, ...updates } : project
-    );
-    saveProjects(updatedProjects);
+  const deleteTask = async (id: string) => {
+    try {
+      await deleteDoc(doc(db, 'tasks', id));
+    } catch (error) {
+      console.error('Error deleting task:', error);
+    }
   };
 
-  const deleteProject = (id: string) => {
-    saveProjects(projects.filter(project => project.id !== id));
+  const addComment = async (taskId: string, text: string) => {
+    if (!currentUser) return;
+
+    try {
+      const task = tasks.find(t => t.id === taskId);
+      if (!task) return;
+
+      const newComment = {
+        id: `comment${Date.now()}`,
+        userId: currentUser.id,
+        text,
+        date: new Date().toISOString(),
+      };
+
+      await updateDoc(doc(db, 'tasks', taskId), {
+        comments: [...task.comments, newComment],
+        updatedAt: new Date().toISOString(),
+      });
+    } catch (error) {
+      console.error('Error adding comment:', error);
+    }
+  };
+
+  const addProject = async (projectData: Omit<Project, 'id' | 'taskCount'>) => {
+    if (!currentUser) return;
+
+    try {
+      await addDoc(collection(db, 'projects'), {
+        ...projectData,
+        createdBy: currentUser.id,
+        createdAt: new Date().toISOString(),
+      });
+    } catch (error) {
+      console.error('Error adding project:', error);
+    }
+  };
+
+  const updateProject = async (id: string, updates: Partial<Project>) => {
+    try {
+      const projectRef = doc(db, 'projects', id);
+      await updateDoc(projectRef, updates);
+    } catch (error) {
+      console.error('Error updating project:', error);
+    }
+  };
+
+  const deleteProject = async (id: string) => {
+    try {
+      await deleteDoc(doc(db, 'projects', id));
+    } catch (error) {
+      console.error('Error deleting project:', error);
+    }
   };
 
   const getTaskById = (id: string) => tasks.find(task => task.id === id);
